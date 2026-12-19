@@ -12,6 +12,12 @@ async function scrollToAnchor(page: Page, name: string) {
   }, name);
 }
 
+// Every test but the loading-screen ones starts as a second look in the same visit, so the
+// loading screen (once a visit) doesn't sit over what they check.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('owa-intro', '1'));
+});
+
 async function open3d(page: Page, path = '/') {
   await page.goto(path);
   const view = await page.locator('html').getAttribute('data-view');
@@ -181,6 +187,81 @@ test.describe('phone and theme', () => {
     await page.getByRole('button', { name: 'Switch to dark mode' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(page.locator('.sky-body')).toHaveCount(0);
+    await page.close();
+  });
+});
+
+test.describe('loading screen', () => {
+  test('a first visit draws the route, then hands over to the 3D map, once a visit', async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.goto('/');
+    test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
+    await expect(page.locator('html')).toHaveClass(/has-intro/);
+    await expect(page.locator('[data-intro]')).toBeVisible();
+    await expect(page.getByText('Loading the map of Lagos')).toBeVisible();
+    // The hero is in the page underneath from the start, for search engines and screen readers.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Watch your parcel cross the lagoon.');
+    await expect(page.locator('.i-stop.is-on')).toHaveCount(10, { timeout: 30_000 });
+    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.locator('html')).not.toHaveClass(/has-intro|intro-leaving/);
+    expect(await page.evaluate(() => window.__owa?.ready)).toBe(true);
+    await page.reload();
+    await expect(page.locator('html')).not.toHaveClass(/has-intro/);
+    await page.close();
+  });
+
+  test('Skip, Escape and scrolling each end it at once', async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.goto('/?intro=1');
+    test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
+    await page.getByRole('button', { name: 'Skip' }).click();
+    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 3_000 });
+    await page.goto('/?intro=1');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 3_000 });
+    await page.goto('/?intro=1');
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 300);
+    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 3_000 });
+    await page.close();
+  });
+
+  test('a keyboard user who skips lands on the page', async ({ browser }) => {
+    const page = await browser.newPage();
+    await page.goto('/?intro=1');
+    test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
+    await page.getByRole('button', { name: 'Skip' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 3_000 });
+    await expect(page.locator('.skip')).toBeFocused();
+    await page.close();
+  });
+
+  test('never with reduced motion, in the still view, or on a link to part of the page', async ({ browser }) => {
+    const calm = await browser.newContext({ reducedMotion: 'reduce' });
+    const p1 = await calm.newPage();
+    await p1.goto('/');
+    await expect(p1.locator('html')).not.toHaveClass(/has-intro/);
+    await expect(p1.locator('[data-intro]')).toBeHidden();
+    await calm.close();
+    const page = await browser.newPage();
+    await page.goto('/?view=still');
+    await expect(page.locator('html')).not.toHaveClass(/has-intro/);
+    await page.goto('/#track');
+    await expect(page.locator('html')).not.toHaveClass(/has-intro/);
+    await page.close();
+  });
+
+  test('a phone gets the upright map, and it hands over to the poster', async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await page.goto('/?intro=1');
+    test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
+    await expect(page.locator('.intro-svg.is-tall')).toBeVisible();
+    await expect(page.locator('.intro-svg.is-wide')).toBeHidden();
+    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('html')).toHaveClass(/has-poster/);
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    expect(sideways).toBe(false);
     await page.close();
   });
 });

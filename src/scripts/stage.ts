@@ -472,6 +472,8 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
   ScrollTrigger.refresh();
   await breathe();
   frame();
+  const loaded = (step: string) => window.dispatchEvent(new CustomEvent('owa:stage', { detail: step }));
+  loaded('frame');
 
   // The Kenney buildings, trees, lights and traffic stream in after the first frame.
   world
@@ -483,13 +485,19 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
       requestRender();
       // The poster fades out once the 3D frame has everything the poster shows.
       requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('stage-live')));
+      loaded('kits');
     })
     .catch((err) => {
       console.error('Kenney models did not load', err);
+      loaded('kits');
     });
 
   // ---------- intro: the map settles in ----------
-  animate(intro, { lift: 0 }, { duration: 1.6, ease: [0.22, 1, 0.36, 1], onUpdate: requestRender });
+  // Behind the loading screen it waits, so the camera comes down as the flat map tilts away.
+  const settle = () => animate(intro, { lift: 0 }, { duration: 1.6, ease: [0.22, 1, 0.36, 1], onUpdate: requestRender });
+  if (root.classList.contains('has-intro') && !root.classList.contains('intro-leaving'))
+    addEventListener('owa:intro-done', settle, { once: true });
+  else settle();
 
   if (window.__owa) {
     window.__owa.ready = true;

@@ -17,6 +17,10 @@ Owa is not a real company. The site is a concept piece showing 3D and scroll mot
 - **Scroll** (`src/scripts/stage.ts`): every `[data-anchor]` section is a camera keyframe. GSAP
   ScrollTrigger with Lenis turns scroll into a story position; the camera blends between keyframes
   and drops to street level at each stop.
+- **Loading screen** (`src/components/Intro.astro`, `src/scripts/intro.ts`): a flat map where the
+  orange route is the progress bar. It draws as the 3D code, first frame and models arrive, then the
+  map tilts into the 3D view. Once a visit, skippable (button, Escape, scroll), never with reduced
+  motion; `?intro=1` shows it again.
 - **Theme switch**: the sun or moon rises out of the toggle and the new theme spreads from it (a view
   transition); the map passes through dusk or dawn before settling.
 - **Fallbacks**: reduced motion and browsers without WebGL get still pictures of each stop and never

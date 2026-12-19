@@ -1,8 +1,10 @@
 // Page controller: theme toggle, 3D/still toggle, the example tracker, and lazy-loading the 3D map.
 // The 3D code (three.js, GSAP, Lenis) is only downloaded when html[data-view="3d"].
 import { EXAMPLE_CODE } from '../data/route';
+import { runIntro } from './intro';
 
 const root = document.documentElement;
+if (root.classList.contains('has-intro')) runIntro();
 
 function store(key: string, value: string) {
   try {
@@ -201,7 +203,10 @@ if (root.dataset.view === '3d') {
       return;
     }
     import('./stage')
-      .then((m) => m.startStage(canvas, gl))
+      .then((m) => {
+        window.dispatchEvent(new CustomEvent('owa:stage', { detail: 'module' }));
+        return m.startStage(canvas, gl);
+      })
       .catch((err) => {
         console.error(err);
         if (window.__owa) window.__owa.error = String(err);
@@ -222,6 +227,7 @@ if (root.dataset.view === '3d') {
     };
     events.forEach((e) => addEventListener(e, go, { passive: true, once: true }));
     setTimeout(go, 4000);
-  } else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1200 });
+  } else if (root.classList.contains('has-intro')) setTimeout(start, 0);
+  else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1200 });
   else setTimeout(start, 200);
 }

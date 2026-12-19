@@ -5,6 +5,7 @@ import '@fontsource-variable/atkinson-hyperlegible-mono';
 import '../styles/global.css';
 import displayUrl from '@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2?url';
 import bodyUrl from '@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-normal.woff2?url';
+import Intro from '../components/Intro.astro';
 import Still from '../components/Still.astro';
 import Tracker from '../components/Tracker.astro';
 import { EXAMPLE_CODE, stops } from '../data/route';
@@ -48,10 +49,19 @@ const bridge = stops.find((s) => s.id === 'bridge')!;
         d.dataset.why = three ? '' : reduce ? 'reduced-motion' : !gl ? 'no-webgl' : 'chosen';
         // Phones get a still of the opening map until the 3D is drawn (see main.ts).
         if (three && innerWidth < 900 && !q.has('capture')) d.classList.add('has-poster');
+        // The loading screen: once a visit, in the 3D view only, never with reduced motion, never
+        // when the visit starts partway down the page. ?intro=1 shows it again, ?intro=0 never.
+        const seen = (() => { try { return sessionStorage.getItem('owa-intro'); } catch { return '1'; } })();
+        const ask = q.get('intro');
+        if (three && !reduce && !q.has('capture') && !location.hash && ask !== '0' && (ask === '1' || !seen)) {
+          d.classList.add('has-intro');
+          try { sessionStorage.setItem('owa-intro', '1'); } catch {}
+        }
       })();
     </script>
   </head>
   <body>
+    <Intro />
     <a class="skip" href="#main">Skip to content</a>
 
     <header class="site-head">
