@@ -4,7 +4,7 @@ A scroll-driven, low-poly 3D map of Lagos for **Owa**, an invented same-day parc
 As you scroll, a danfo carries one parcel from a kiosk in Yaba, through Ojuelegba and over
 Third Mainland Bridge, to Obalende, where a runner takes it on to a door on Victoria Island.
 
-**Live:** https://owa-lagos-3d.web.app
+**Live:** https://owa-lagos-3d.web.app · **Case study:** https://daniel-iyoha.web.app/work/lagos-in-3d
 
 Owa is not a real company. The site is a concept piece showing 3D and scroll motion on the web.
 
