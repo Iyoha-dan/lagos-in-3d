@@ -1,0 +1,17 @@
+---
+// A still frame of the 3D map, shown in the still view (reduced motion, no WebGL, or chosen).
+// The frames are captures of this page's own 3D scene, made by scripts/stills.mjs. They load only
+// when the still view is on (main.ts sets src); without JavaScript the noscript copies load.
+interface Props {
+  id: string;
+  alt: string;
+}
+const { id, alt } = Astro.props;
+const light = `/stills/${id}-light.webp`;
+const dark = `/stills/${id}-dark.webp`;
+---
+<figure class="still">
+  <img class="still-light" data-src={light} width="1200" height="800" alt={alt} loading="lazy" decoding="async" />
+  <img class="still-dark" data-src={dark} width="1200" height="800" alt={alt} loading="lazy" decoding="async" />
+  <noscript><img class="still-light" src={light} width="1200" height="800" alt={alt} loading="lazy" decoding="async" /></noscript>
+</figure>

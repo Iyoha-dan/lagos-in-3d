@@ -1,0 +1,28 @@
+---
+import { EXAMPLE_CODE, stops } from '../data/route';
+const bridge = stops.find((s) => s.id === 'bridge')!;
+---
+<form class="tracker" data-tracker novalidate>
+  <label for="code">Tracking code</label>
+  <div class="tracker-row">
+    <input id="code" name="code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder={EXAMPLE_CODE} aria-describedby="code-msg" />
+    <button class="btn btn-route" type="submit">Track</button>
+  </div>
+  <p class="tracker-msg" id="code-msg" role="status" data-tracker-msg></p>
+</form>
+<div class="track-result" data-track-result hidden>
+  <div class="live-top"><span class="mono">{EXAMPLE_CODE} · example</span><span class="live-dot">live</span></div>
+  <p class="live-status">{bridge.status}</p>
+  <p class="live-next">{bridge.next} Expected about 11:50.</p>
+  <ol class="track-steps">
+    {
+      stops.map((s) => (
+        <li class={s.n < bridge.n ? 'done' : s.n === bridge.n ? 'now' : ''}>
+          <span class="mono">{s.n <= bridge.n ? s.time : '--:--'}</span>
+          <span>{s.place}</span>
+          {s.n === bridge.n && <span class="visually-hidden">(current stop)</span>}
+        </li>
+      ))
+    }
+  </ol>
+</div>
