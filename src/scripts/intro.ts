@@ -58,10 +58,13 @@ export function runIntro() {
   };
   addEventListener('owa:stage', onStage);
   const cap = window.setTimeout(() => reach(1), 15000);
+  // The way out if the drawing itself ever fails: nobody gets left behind the map.
+  const bail = window.setTimeout(skip, 18000);
 
   // ---------- drawing the line ----------
   function tick(now: number) {
-    const dt = Math.min(0.1, (now - last) / 1000);
+    // Never negative: a frame is stamped with when it began, which can be before this script ran.
+    const dt = Math.min(0.1, Math.max(0, now - last) / 1000);
     last = now;
     shown = Math.min(goal, shown + dt / 1.5);
     const offset = String(1000 - shown * 1000);
@@ -89,6 +92,7 @@ export function runIntro() {
   function cleanUp() {
     cancelAnimationFrame(raf);
     clearTimeout(cap);
+    clearTimeout(bail);
     removeEventListener('owa:stage', onStage);
     removeEventListener('keydown', onKey);
     removeEventListener('wheel', skip);

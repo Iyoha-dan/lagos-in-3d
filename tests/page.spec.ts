@@ -289,6 +289,22 @@ test.describe('loading screen', () => {
     await page.close();
   });
 
+  test('a first frame stamped before the script started does not strand anyone', async ({ browser }) => {
+    // Browsers stamp a frame with when it began, which on a busy phone is before the script ran.
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.addInitScript(() => {
+      const real = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => real((t) => cb(t - 5000));
+    });
+    await page.goto('/?intro=1');
+    test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
+    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 25_000 });
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test('a phone gets the upright map, and the live 3D is ready when it leaves', async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await recordSteps(page);
