@@ -13,10 +13,11 @@ Owa is not a real company. The site is a concept piece showing 3D and scroll mot
 - **Astro** static page. All the words are HTML; the 3D map sits behind them (`aria-hidden`).
 - **Three.js** map (`src/scripts/world.ts`, `props.ts`, `geo.ts`): roads, lagoon, bridge, the danfo,
   kiosks and traders built in code, plus CC0 building and car models (see `ASSETS.md`) drawn as
-  instanced meshes. It renders only when something changes.
+  instanced meshes. It renders only when something changes, and only the buildings in view
+  (`crowd.ts`), with a simpler version of each model once it is too far away to tell.
 - **Scroll** (`src/scripts/stage.ts`): every `[data-anchor]` section is a camera keyframe. GSAP
   ScrollTrigger with Lenis turns scroll into a story position; the camera blends between keyframes
-  and drops to street level at each stop.
+  and drops to street level at each stop. Touch screens scroll natively, without Lenis.
 - **Loading screen** (`src/components/Intro.astro`, `src/scripts/intro.ts`): a flat map where the
   orange route is the progress bar. It draws as the 3D code, first frame and models arrive and each
   stop is drawn once out of sight (so the first scroll is smooth; 15 s at most), then the
@@ -37,7 +38,8 @@ npm test           # builds, previews on :4442 and runs the Playwright tests in 
 npm run stills     # regenerates the still pictures (dev server running)
 ```
 
-`npm run models` repacks the Kenney kits into `public/models/`; it needs the original zips in
+`npm run models` repacks the Kenney kits into `public/models/` and works out their simpler far-away
+versions (`src/data/far-models.json`); it needs the original zips in
 `_downloads/` (not in the repo, see `ASSETS.md`).
 
 ## Credits

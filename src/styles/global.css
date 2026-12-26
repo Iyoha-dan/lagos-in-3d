@@ -667,6 +667,21 @@ html[data-theme='dark'] .live-card {
   z-index: 1;
   pointer-events: none;
 }
+/* As tall as the screen with the phone's address bar away, all the time: resizing the canvas as the
+   bar slides would redraw it from scratch several times in the middle of the first scroll. */
+@supports (height: 100lvh) {
+  .stage {
+    bottom: auto;
+    height: 100lvh;
+  }
+}
+/* What shows with the bar out. stage.ts composes the map for this height. */
+.stage-frame {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 100svh;
+  visibility: hidden;
+}
 .stage-canvas {
   display: block;
   width: 100%;
@@ -940,6 +955,7 @@ html.has-poster .stage-poster {
   display: block;
   position: absolute;
   inset: 0;
+  height: 100svh;
   background: var(--paper) url('/stills/poster-phone-light.webp') 50% 76% / cover no-repeat;
   transition: opacity 400ms ease-out;
 }

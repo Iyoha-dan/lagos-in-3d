@@ -6,7 +6,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  DynamicDrawUsage,
   ExtrudeGeometry,
   Float32BufferAttribute,
   Group,
@@ -28,6 +27,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { StopId } from '../data/route';
+import farModels from '../data/far-models.json';
+import { Crowd, type View } from './crowd';
 import {
   BOARD,
   CLEAR,
@@ -360,7 +361,8 @@ export function buildWorld() {
 
   // ---------- Kenney kits: buildings, trees, lights, traffic ----------
   const lampGlow: Vector3[] = [];
-  const cars: { mesh: InstancedMesh; items: { t: number; lane: number; dir: number; speed: number }[]; lift: number; scale: number }[] = [];
+  const crowds: Crowd[] = [];
+  const cars: { crowd: Crowd; items: { t: number; lane: number; dir: number; speed: number }[]; lift: number; scale: number }[] = [];
   const dummy = new Object3D();
 
   async function loadKits(onFile?: (done: number, of: number) => void) {
@@ -375,7 +377,7 @@ export function buildWorld() {
         return gltf;
       }),
     );
-    const models = new Map<string, { geo: BufferGeometry; mat: MeshLambertMaterial; size: Box3 }>();
+    const models = new Map<string, { geo: BufferGeometry; far: BufferGeometry | null; mat: MeshLambertMaterial; size: Box3 }>();
     gltfs.forEach((gltf) => {
       let mat = null as MeshLambertMaterial | null;
       for (const node of gltf.scene.children) {
@@ -402,7 +404,8 @@ export function buildWorld() {
         geo.computeBoundingBox();
         geo.computeBoundingSphere();
         // GLTFLoader adds _1 to the first node when a child shares its name.
-        models.set(node.name.replace(/_\d+$/, ''), { geo, mat: mat as unknown as MeshLambertMaterial, size: geo.boundingBox!.clone() });
+        const name = node.name.replace(/_\d+$/, '');
+        models.set(name, { geo, far: farVersion(name, geo, parts), mat: mat as unknown as MeshLambertMaterial, size: geo.boundingBox!.clone() });
       }
     });
 
@@ -557,18 +560,15 @@ export function buildWorld() {
     await new Promise((r) => setTimeout(r, 0));
     for (const [name, list] of spots) {
       const m = models.get(name)!;
-      const mesh = new InstancedMesh(m.geo, m.mat, list.length);
+      const crowd = new Crowd(m, list.length, group, !name.startsWith('light'));
       list.forEach((s, i) => {
         dummy.position.set(s.x, s.y ?? 0.005, s.z);
         dummy.rotation.set(0, s.ry, 0);
         dummy.scale.set(s.sx, s.sy, s.sz);
         dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
+        crowd.place(i, dummy.matrix);
       });
-      mesh.castShadow = !name.startsWith('light');
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      group.add(mesh);
+      crowds.push(crowd);
     }
     if (tanks.length) instanced(tankGeometry(0.72), mats.props, tanks.map((t) => ({ x: t.x, y: t.y!, z: t.z, ry: 0 })), group);
 
@@ -598,12 +598,9 @@ export function buildWorld() {
         const dir = trand() < 0.5 ? 1 : -1;
         items.push({ t, dir, lane: dir * 0.15, speed: 0.6 + trand() * 0.5 });
       }
-      const mesh = new InstancedMesh(m.geo, m.mat, items.length);
-      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-      mesh.castShadow = true;
-      mesh.frustumCulled = false;
-      group.add(mesh);
-      cars.push({ mesh, items, lift: -m.size.min.y * 0.17, scale: 0.17 });
+      const crowd = new Crowd(m, items.length, group, true, false);
+      crowds.push(crowd);
+      cars.push({ crowd, items, lift: -m.size.min.y * 0.17, scale: 0.17 });
     }
   }
 
@@ -625,11 +622,12 @@ export function buildWorld() {
         const blocked = avoid.some((a) => Math.abs(a.x - dummy.position.x) < 0.75 && Math.abs(a.z - dummy.position.z) < 0.75);
         dummy.scale.setScalar(blocked ? 0 : c.scale);
         dummy.updateMatrix();
-        c.mesh.setMatrixAt(i, dummy.matrix);
+        c.crowd.place(i, dummy.matrix);
       });
-      c.mesh.instanceMatrix.needsUpdate = true;
     }
   }
+  // Picks which copies of the buildings, trees, lights and traffic to draw, once the camera is set.
+  const show = (view: View) => crowds.forEach((c) => c.update(view));
 
   function setTheme(dark: boolean) {
     const t = dark ? THEMES.dark : THEMES.light;
@@ -663,6 +661,7 @@ export function buildWorld() {
     setRouteProgress,
     loadKits,
     placeTraffic,
+    show,
     setTheme,
     allMaterials,
     lampsReady: () => group.getObjectByName('lamp-glow') !== undefined,
@@ -728,7 +727,28 @@ function bake(mesh: Mesh, map: Texture | null) {
       uv.setXY(i, e[0] * u + e[3] * v + e[6], e[1] * u + e[4] * v + e[7]);
     }
   }
-  return g.index ? g.toNonIndexed() : g;
+  return g;
+}
+
+// The simpler version of a model: its own vertices, fewer triangles. Null (always draw the full one)
+// if the models were repacked without running scripts/far-models.mjs again.
+function farVersion(name: string, geo: BufferGeometry, parts: BufferGeometry[]) {
+  const packed = (farModels as Record<string, { near: number; count: number; data: string }[]>)[name];
+  if (!packed || packed.length !== parts.length || packed.some((p, i) => p.near !== parts[i].index?.count)) return null;
+  const index: number[] = [];
+  let base = 0;
+  packed.forEach((p, i) => {
+    const out = new Uint32Array(p.count);
+    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(out.buffer), p.count, 4, Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0)));
+    for (const v of out) index.push(v + base);
+    base += parts[i].getAttribute('position').count;
+  });
+  const far = new BufferGeometry();
+  for (const k of ['position', 'normal', 'uv']) far.setAttribute(k, geo.getAttribute(k));
+  far.setIndex(index);
+  far.boundingBox = geo.boundingBox;
+  far.boundingSphere = geo.boundingSphere;
+  return far;
 }
 
 // A flat ribbon along the route samples (optionally a slab with sides, for the road).

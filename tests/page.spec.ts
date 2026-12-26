@@ -127,6 +127,56 @@ test.describe('tracker', () => {
 });
 
 test.describe('phone and theme', () => {
+  test('a phone draws only what it can see, and nothing makes a touch wait', async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
+    await page.addInitScript(() => {
+      const w = window as unknown as { __tris: number; __blocking: string[] };
+      w.__tris = 0;
+      w.__blocking = [];
+      const gl = WebGL2RenderingContext.prototype;
+      const [one, many] = [gl.drawElements, gl.drawElementsInstanced];
+      gl.drawElements = function (...a) {
+        w.__tris += a[1] / 3;
+        return one.apply(this, a);
+      };
+      gl.drawElementsInstanced = function (...a) {
+        w.__tris += (a[1] / 3) * a[4];
+        return many.apply(this, a);
+      };
+      const listen = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (type: string, fn: EventListenerOrEventListenerObject | null, opt?: boolean | AddEventListenerOptions) {
+        const site = !String(fn).includes('_hitTargetInterceptor'); // Playwright's own
+        if (site && /^touch(start|move)$/.test(type) && typeof opt === 'object' && opt.passive === false) w.__blocking.push(type);
+        return listen.call(this, type, fn as EventListener, opt);
+      };
+    });
+    await page.goto('/?intro=0');
+    test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
+    await page.evaluate(() => scrollTo(0, 3));
+    await expect(page.locator('html')).toHaveClass(/stage-live/, { timeout: 45_000 });
+    const perFrame = (anchor: string) =>
+      page.evaluate(async (name) => {
+        const w = window as unknown as { __tris: number };
+        const next = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        document.querySelector(`[data-anchor="${name}"]`)!.scrollIntoView({ block: 'center', behavior: 'instant' });
+        for (let i = 0; i < 4; i++) await next();
+        w.__tris = 0;
+        const from = window.__owa!.frames;
+        for (let i = 0; i < 4; i++) {
+          scrollBy(0, i % 2 ? 3 : -3);
+          await next();
+        }
+        return w.__tris / (window.__owa!.frames - from);
+      }, anchor);
+    // Shadows and picture together. The whole city in full detail is about 860,000.
+    const [corner, overview] = [await perFrame('ojuelegba'), await perFrame('hero')];
+    expect(corner).toBeGreaterThan(20_000);
+    expect(corner).toBeLessThan(220_000);
+    expect(overview).toBeLessThan(400_000);
+    expect(await page.evaluate(() => (window as unknown as { __blocking: string[] }).__blocking)).toEqual([]);
+    await page.close();
+  });
+
   test('a phone shows the poster first, then starts the 3D on the first scroll', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const loaded: string[] = [];
@@ -308,6 +358,7 @@ test.describe('loading screen', () => {
   test('a phone gets the upright map, and the live 3D is ready when it leaves', async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await recordSteps(page);
+    await page.addInitScript(() => addEventListener('owa:intro-done', () => ((window as unknown as { __at: number }).__at = window.__owa!.frames)));
     await page.goto('/?intro=1');
     test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
     await expect(page.locator('.intro-svg.is-tall')).toBeVisible();
@@ -319,6 +370,8 @@ test.describe('loading screen', () => {
     expect(steps.indexOf('leaves')).toBeGreaterThan(steps.indexOf('ready'));
     await expect(page.locator('html')).toHaveClass(/stage-live/);
     await expect(page.locator('.stage-poster')).toBeHidden();
+    // The opening view is drawn again as it leaves: Safari can still be showing a rehearsed stop.
+    await expect.poll(() => page.evaluate(() => window.__owa!.frames - (window as unknown as { __at: number }).__at)).toBeGreaterThanOrEqual(2);
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     expect(sideways).toBe(false);
     await page.close();

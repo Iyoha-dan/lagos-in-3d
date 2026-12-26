@@ -13,8 +13,10 @@ import {
   AmbientLight,
   Color,
   DirectionalLight,
+  Frustum,
   HemisphereLight,
   MathUtils,
+  Matrix4,
   PCFSoftShadowMap,
   PerspectiveCamera,
   Scene,
@@ -60,8 +62,13 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
   if (capture) root.classList.add('is-capture');
 
   let pending = false;
+  let echo = false; // one more frame is due once things come to rest (see requestRender)
   let width = 0;
   let height = 0;
+  // The part of the stage that shows while a phone's address bar is out. The map is composed for it
+  // and the stage reaches further down, so the bar sliding away uncovers more map and moves nothing.
+  let frameH = 0;
+  const frameEl = document.querySelector<HTMLElement>('.stage-frame');
   let s = 0;
   let story = -1;
   let active = -1;
@@ -137,10 +144,20 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
   }
 
   // ---------- smooth scroll + scroll triggers ----------
-  const lenis = new Lenis({ autoRaf: false, anchors: true, lerp: 0.12 });
-  lenis.on('scroll', ScrollTrigger.update);
-  gsap.ticker.add((t) => lenis.raf(t * 1000));
-  gsap.ticker.lagSmoothing(0);
+  // Mouse wheels only. On a touch screen Lenis smooths nothing, but its touch listeners make the
+  // browser wait for this page before every scroll. Links to a section still glide there.
+  if (coarse) {
+    document.addEventListener('click', (e) => {
+      if (!(e.target as Element).closest?.('a[href^="#"]')) return;
+      root.style.scrollBehavior = 'smooth';
+      setTimeout(() => (root.style.scrollBehavior = ''), 100);
+    });
+  } else {
+    const lenis = new Lenis({ autoRaf: false, anchors: true, lerp: 0.12 });
+    lenis.on('scroll', ScrollTrigger.update);
+    gsap.ticker.add((t) => lenis.raf(t * 1000));
+    gsap.ticker.lagSmoothing(0);
+  }
 
   const anchors = [...document.querySelectorAll<HTMLElement>('[data-anchor]')];
   const names = anchors.map((a) => a.dataset.anchor!);
@@ -387,18 +404,23 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
   function resize() {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    if (w === width && h === height) return;
+    const f = Math.min(h, frameEl?.offsetHeight || h);
+    if (w === width && h === height && f === frameH) return;
     width = w;
     height = h;
+    frameH = f;
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.fov = w / h < 0.8 ? 38 : 30;
+    camera.aspect = w / f;
+    camera.fov = w / f < 0.8 ? 38 : 30;
     measureLabels();
     requestRender();
   }
   new ResizeObserver(resize).observe(canvas);
 
+  // Every change is drawn, then drawn once more when things come to rest: Safari's engine can show a
+  // canvas one frame late, which would leave the map a step behind the page.
   function requestRender() {
+    echo = true;
     if (pending) return;
     pending = true;
     requestAnimationFrame(frame);
@@ -409,6 +431,8 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
   // Set while the stops are drawn behind the loading screen: the story position to draw instead of
   // the scroll's own (see warmUp).
   let rehearsing: number | null = null;
+  const toScreen = new Matrix4();
+  const view = { frustum: new Frustum(), eye: new Vector3(), pixels: 1, shadowRun: 1, slack: coarse ? 1.6 : 0.8 };
   function frame() {
     pending = false;
     resize();
@@ -444,10 +468,16 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
     camera.lookAt(pose.target);
     camera.near = Math.max(0.1, pose.dist * 0.02);
     camera.far = pose.dist * 3 + 80;
-    camera.setViewOffset(width, height, (0.5 - pose.fx) * width, (0.5 - pose.fy) * height, width, height);
+    camera.setViewOffset(width, frameH, (0.5 - pose.fx) * width, (0.5 - pose.fy) * frameH, width, height);
     camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
 
     playStory(story);
+    view.frustum.setFromProjectionMatrix(toScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    view.eye.copy(camera.position);
+    view.pixels = (camera.projectionMatrix.elements[5] * height * renderer.getPixelRatio()) / 2;
+    view.shadowRun = Math.hypot(sunDir.x, sunDir.z) / sunDir.y;
+    world.show(view);
 
     // The sun's shadow box follows what the camera looks at, sized to it.
     const size = MathUtils.clamp(pose.dist * 0.5, 5, 36);
@@ -465,6 +495,11 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
     updateLabels(pose.dist);
     updateCard(story);
     if (window.__owa) window.__owa.frames++;
+    if (echo && !pending) {
+      echo = false;
+      pending = true;
+      requestAnimationFrame(frame);
+    }
   }
 
   applyTheme();
@@ -511,6 +546,7 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
     }
     removeEventListener('owa:intro-done', stop);
     rehearsing = null;
+    echo = true;
     frame();
     await drawn();
   }
@@ -539,7 +575,15 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
   // Behind the loading screen it waits, so the camera comes down as the flat map tilts away.
   const settle = () => animate(intro, { lift: 0 }, { duration: 1.6, ease: [0.22, 1, 0.36, 1], onUpdate: requestRender });
   if (covered())
-    addEventListener('owa:intro-done', settle, { once: true });
+    addEventListener(
+      'owa:intro-done',
+      () => {
+        // Phones have no move to play here, but the last picture may still be a rehearsed stop.
+        requestRender();
+        settle();
+      },
+      { once: true },
+    );
   else settle();
 
   if (window.__owa) {
