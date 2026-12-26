@@ -122,6 +122,8 @@ function fallBackToStill() {
   root.dataset.why = 'no-webgl';
   syncViewLabel();
   loadStills();
+  // Nothing left to wait for: let the loading screen go.
+  window.dispatchEvent(new CustomEvent('owa:stage', { detail: { step: 'failed', part: 1 } }));
 }
 syncViewLabel();
 viewButton?.addEventListener('click', () => {
@@ -202,9 +204,16 @@ if (root.dataset.view === '3d') {
       fallBackToStill();
       return;
     }
+    // Fetch the models alongside the 3D code rather than after it (seconds, on a slow link), but let
+    // the code go first.
+    for (const kit of ['commercial', 'suburban', 'roads', 'cars']) {
+      const link = document.createElement('link');
+      Object.assign(link, { rel: 'preload', as: 'fetch', href: `/models/${kit}.glb`, crossOrigin: 'anonymous', fetchPriority: 'low' });
+      document.head.append(link);
+    }
     import('./stage')
       .then((m) => {
-        window.dispatchEvent(new CustomEvent('owa:stage', { detail: 'module' }));
+        window.dispatchEvent(new CustomEvent('owa:stage', { detail: { step: 'module', part: 1 } }));
         return m.startStage(canvas, gl);
       })
       .catch((err) => {
@@ -213,10 +222,17 @@ if (root.dataset.view === '3d') {
         fallBackToStill();
       });
   };
-  // Phones show a still of the opening map (the poster, set in the head) and start the 3D on the
-  // first touch or scroll, or after a few seconds: three.js takes a long breath to parse on a phone,
-  // and it shouldn't land while someone is reading the headline. Wider screens start when idle.
-  if (root.classList.contains('has-poster')) {
+  // Behind the loading screen the 3D starts at once, on phones too: that is what the wait is for.
+  // Without it (a second look in the same visit), phones show a still of the opening map (the
+  // poster, set in the head) and start the 3D on the first touch or scroll, or after a few seconds:
+  // three.js takes a long breath to parse on a phone, and it shouldn't land while someone is reading
+  // the headline. Wider screens start when idle.
+  // It starts once the headline and the flat map have painted in their own fonts (or after 1 s).
+  if (root.classList.contains('has-intro'))
+    Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1000))]).then(() =>
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(start, 0))),
+    );
+  else if (root.classList.contains('has-poster')) {
     const events = ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll'] as const;
     let started = false;
     const go = () => {
@@ -227,7 +243,6 @@ if (root.dataset.view === '3d') {
     };
     events.forEach((e) => addEventListener(e, go, { passive: true, once: true }));
     setTimeout(go, 4000);
-  } else if (root.classList.contains('has-intro')) setTimeout(start, 0);
-  else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1200 });
+  } else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1200 });
   else setTimeout(start, 200);
 }

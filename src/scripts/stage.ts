@@ -406,13 +406,16 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
 
   // No settling-in move when a poster stands in for the first frame, or when photographing it.
   const intro = { lift: root.classList.contains('has-poster') || posterShot ? 0 : 1 };
+  // Set while the stops are drawn behind the loading screen: the story position to draw instead of
+  // the scroll's own (see warmUp).
+  let rehearsing: number | null = null;
   function frame() {
     pending = false;
     resize();
     if (!width || !height) return;
     const ps = poses(wideQuery.matches);
     if (capture && !posterShot) for (const k in ps) Object.assign(ps[k], { fx: 0.5, fy: 0.5, dist: ps[k].dist > 60 ? ps[k].dist * 0.74 : ps[k].dist });
-    s = segments.reduce((sum, t) => sum + t.progress, 0);
+    s = rehearsing ?? segments.reduce((sum, t) => sum + t.progress, 0);
     const i = Math.min(names.length - 2, Math.floor(s));
     const pose = blend(ps[names[i]], ps[names[i + 1]], Math.min(1, s - i));
     if (intro.lift > 0) {
@@ -472,30 +475,70 @@ export async function startStage(canvas: HTMLCanvasElement, context: WebGL2Rende
   ScrollTrigger.refresh();
   await breathe();
   frame();
-  const loaded = (step: string) => window.dispatchEvent(new CustomEvent('owa:stage', { detail: step }));
-  loaded('frame');
+  // Tells the loading screen how far this has got. part: 0..1 within a step that has several.
+  const report = (step: string, part = 1) => window.dispatchEvent(new CustomEvent('owa:stage', { detail: { step, part } }));
+  report('frame');
+
+  // The loading screen is still up (not leaving, not skipped).
+  const covered = () => root.classList.contains('has-intro') && !root.classList.contains('intro-leaving');
+
+  // Resolves once the graphics card has really finished what it was given, not just been told.
+  async function drawn() {
+    const sync = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return;
+    context.flush();
+    const until = performance.now() + 2000;
+    do await new Promise((r) => setTimeout(r, 8));
+    while (context.getSyncParameter(sync, context.SYNC_STATUS) !== context.SIGNALED && performance.now() < until);
+    context.deleteSync(sync);
+  }
+
+  // Draws every stop once behind the loading screen, so textures, shadows and shaders are already
+  // on the graphics card and the first scroll doesn't stop to fetch them. Skipping ends it, and a
+  // slow graphics card only gets through what it can in 2.5 s (a normal one needs about 1).
+  async function warmUp() {
+    const stop = () => {
+      rehearsing = null;
+      requestRender();
+    };
+    addEventListener('owa:intro-done', stop, { once: true });
+    const until = performance.now() + 2500;
+    for (let i = 0; i < names.length && covered() && performance.now() < until; i++) {
+      rehearsing = i;
+      frame();
+      await drawn();
+      report('stops', (i + 1) / names.length);
+    }
+    removeEventListener('owa:intro-done', stop);
+    rehearsing = null;
+    frame();
+    await drawn();
+  }
 
   // The Kenney buildings, trees, lights and traffic stream in after the first frame.
   world
-    .loadKits()
+    .loadKits((done, of) => report('models', done / of))
     .then(async () => {
       world.setTheme(root.dataset.theme === 'dark');
       await renderer.compileAsync(scene, camera);
       kitsLoaded = true;
-      requestRender();
+      report('built');
+      if (covered()) await warmUp();
+      else requestRender();
       // The poster fades out once the 3D frame has everything the poster shows.
       requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('stage-live')));
-      loaded('kits');
+      report('ready');
     })
     .catch((err) => {
+      // The map, route and danfo still work without them, so don't keep anyone waiting.
       console.error('Kenney models did not load', err);
-      loaded('kits');
+      report('ready');
     });
 
   // ---------- intro: the map settles in ----------
   // Behind the loading screen it waits, so the camera comes down as the flat map tilts away.
   const settle = () => animate(intro, { lift: 0 }, { duration: 1.6, ease: [0.22, 1, 0.36, 1], onUpdate: requestRender });
-  if (root.classList.contains('has-intro') && !root.classList.contains('intro-leaving'))
+  if (covered())
     addEventListener('owa:intro-done', settle, { once: true });
   else settle();
 

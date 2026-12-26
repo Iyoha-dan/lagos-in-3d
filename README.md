@@ -18,14 +18,15 @@ Owa is not a real company. The site is a concept piece showing 3D and scroll mot
   ScrollTrigger with Lenis turns scroll into a story position; the camera blends between keyframes
   and drops to street level at each stop.
 - **Loading screen** (`src/components/Intro.astro`, `src/scripts/intro.ts`): a flat map where the
-  orange route is the progress bar. It draws as the 3D code, first frame and models arrive, then the
+  orange route is the progress bar. It draws as the 3D code, first frame and models arrive and each
+  stop is drawn once out of sight (so the first scroll is smooth; 15 s at most), then the
   map tilts into the 3D view. Once a visit, skippable (button, Escape, scroll), never with reduced
   motion; `?intro=1` shows it again.
 - **Theme switch**: the sun or moon rises out of the toggle and the new theme spreads from it (a view
   transition); the map passes through dusk or dawn before settling.
 - **Fallbacks**: reduced motion and browsers without WebGL get still pictures of each stop and never
-  download the 3D code. Phones see a picture of the opening map first and start the 3D on the first
-  touch or scroll.
+  download the 3D code. On a second look in the same visit there is no loading screen, so phones
+  see a picture of the opening map first and start the 3D on the first touch or scroll.
 
 ## Run it
 

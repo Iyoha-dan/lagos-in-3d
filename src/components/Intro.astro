@@ -17,6 +17,27 @@ const pins = [
 ].map((p, i) => ({ ...p, name: stops[i].place }));
 const route =
   'M110 360 C150 340 180 315 205 300 C240 280 290 250 340 228 C430 190 520 170 590 168 C620 167 640 168 660 165 C700 160 740 150 800 130';
+// Where the head of the line is at every 2% of the route, worked out here at build time: asking the
+// browser (getPointAtLength) makes it lay the page out again on every frame.
+const trail = (() => {
+  const n = route.match(/-?\d+/g)!.map(Number);
+  const pts: [number, number, number][] = [[n[0], n[1], 0]];
+  for (let c = 2; c < n.length; c += 6) {
+    const p = n.slice(c - 2, c + 6);
+    for (let i = 1; i <= 60; i++) {
+      const t = i / 60;
+      const u = 1 - t;
+      const at = (k: number) => u ** 3 * p[k] + 3 * u * u * t * p[k + 2] + 3 * u * t * t * p[k + 4] + t ** 3 * p[k + 6];
+      const [x, y, d] = pts[pts.length - 1];
+      pts.push([at(0), at(1), d + Math.hypot(at(0) - x, at(1) - y)]);
+    }
+  }
+  const total = pts[pts.length - 1][2];
+  return Array.from({ length: 51 }, (_, i) => {
+    const [x, y] = pts.find((p) => p[2] >= (i / 50) * total - 1e-6)!;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+})();
 const blocks = [
   [40, 110, 46, 34], [100, 90, 40, 40], [160, 120, 52, 30], [240, 80, 40, 44], [300, 120, 30, 30],
   [40, 200, 40, 46], [120, 200, 50, 36], [250, 170, 36, 36], [40, 290, 36, 36], [250, 300, 44, 40],
@@ -41,7 +62,7 @@ const labelWidth = (l: Label) => l.name.length * l.size * 0.58 + 22;
 ---
 <div class="intro" data-intro>
   <div class="intro-paper" data-intro-paper></div>
-  <div class="intro-map" data-intro-map>
+  <div class="intro-map" data-intro-map data-trail={trail}>
     {
       [true, false].map((wide) => (
         <svg
@@ -59,6 +80,10 @@ const labelWidth = (l: Label) => l.name.length * l.size * 0.58 + 22;
             {blocks.map(([x, y, w, h]) => <rect class="i-block" x={x} y={y} width={w} height={h} rx="3" />)}
             <path class="i-route-bed" d={route} />
             <path class="i-route" d={route} pathLength="1000" data-intro-route />
+            <g data-intro-head>
+              <circle class="i-pulse" r={wide ? 9 : 14} />
+              <circle class="i-head" r={wide ? 6 : 9} />
+            </g>
             <text class="i-lagoon" x="480" y="390" text-anchor="middle">Lagos Lagoon</text>
           </g>
           {labels(wide).map((l) => (
@@ -92,7 +117,7 @@ const labelWidth = (l: Label) => l.name.length * l.size * 0.58 + 22;
   <div class="intro-meta" data-intro-meta>
     <p class="intro-code">{EXAMPLE_CODE} · Yaba → Victoria Island</p>
     <div class="intro-bar" aria-hidden="true"><span data-intro-bar></span></div>
-    <p class="intro-note">Loading the map of Lagos</p>
+    <p class="intro-note"><span data-intro-note>Loading the map of Lagos</span> <span class="intro-percent" data-intro-percent>0%</span></p>
   </div>
   <button class="intro-skip" type="button" data-intro-skip>Skip</button>
 </div>
@@ -208,6 +233,25 @@ const labelWidth = (l: Label) => l.name.length * l.size * 0.58 + 22;
     stroke-dasharray: 1000;
     stroke-dashoffset: 1000;
   }
+  .i-head {
+    fill: var(--danfo);
+    stroke: #13201f;
+    stroke-width: 2.5;
+  }
+  .i-pulse {
+    fill: var(--danfo);
+    animation: intro-pulse 1.3s ease-out infinite;
+  }
+  @keyframes intro-pulse {
+    from {
+      opacity: 0.7;
+      transform: scale(0.7);
+    }
+    to {
+      opacity: 0;
+      transform: scale(2.6);
+    }
+  }
   .i-lagoon {
     fill: var(--i-lagoon);
     font: italic 500 20px var(--display);
@@ -293,6 +337,13 @@ const labelWidth = (l: Label) => l.name.length * l.size * 0.58 + 22;
     margin: 0;
     font-size: 14px;
     color: var(--muted);
+  }
+  .intro-percent {
+    display: inline-block;
+    min-width: 4ch;
+    text-align: left;
+    font-family: var(--mono);
+    color: var(--ink);
   }
   .intro-skip {
     position: absolute;

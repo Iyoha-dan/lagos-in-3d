@@ -191,9 +191,18 @@ test.describe('phone and theme', () => {
   });
 });
 
+// Notes each step the 3D reports, and when the loading screen starts to leave.
+const recordSteps = (page: Page) =>
+  page.addInitScript(() => {
+    const steps: string[] = ((window as unknown as { __steps: string[] }).__steps = []);
+    addEventListener('owa:stage', (e) => steps.push((e as CustomEvent<{ step: string }>).detail.step));
+    addEventListener('owa:intro-done', () => steps.push('leaves'));
+  });
+
 test.describe('loading screen', () => {
   test('a first visit draws the route, then hands over to the 3D map, once a visit', async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await recordSteps(page);
     await page.goto('/');
     test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
     await expect(page.locator('html')).toHaveClass(/has-intro/);
@@ -205,6 +214,14 @@ test.describe('loading screen', () => {
     await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 10_000 });
     await expect(page.locator('html')).not.toHaveClass(/has-intro|intro-leaving/);
     expect(await page.evaluate(() => window.__owa?.ready)).toBe(true);
+    // It held on until the models were in and stops had been drawn behind it (all of them on a real
+    // graphics card; this browser draws in software, so it stops when its time is up).
+    const steps = await page.evaluate(() => (window as unknown as { __steps: string[] }).__steps);
+    expect(steps.filter((s) => s === 'stops').length).toBeGreaterThan(0);
+    expect(steps.indexOf('ready')).toBeGreaterThan(steps.indexOf('stops'));
+    expect(steps.indexOf('leaves')).toBeGreaterThan(steps.indexOf('ready'));
+    // And the map is back at the top of the story, not at the last stop it drew.
+    expect(await page.evaluate(() => window.__owa!.state().s)).toBe(0);
     await page.reload();
     await expect(page.locator('html')).not.toHaveClass(/has-intro/);
     await page.close();
@@ -252,14 +269,40 @@ test.describe('loading screen', () => {
     await page.close();
   });
 
-  test('a phone gets the upright map, and it hands over to the poster', async ({ browser }) => {
+  test('it leaves at once if the 3D cannot run, and does not wait for models that fail', async ({ browser }) => {
+    const old = await browser.newPage();
+    await blockWebGL(old);
+    await old.goto('/?intro=1');
+    await expect(old.locator('[data-intro]')).toHaveCount(0, { timeout: 3_000 });
+    await expect(old.locator('html')).toHaveAttribute('data-view', 'still');
+    await old.close();
+    const page = await browser.newPage();
+    await recordSteps(page);
+    await page.route('**/*.glb', (r) => r.abort());
+    await page.goto('/?intro=1');
+    test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
+    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 25_000 });
+    // It left because the failure was reported, not because the 15 s limit ran out.
+    const steps = await page.evaluate(() => (window as unknown as { __steps: string[] }).__steps);
+    expect(steps.indexOf('ready')).toBeGreaterThan(-1);
+    expect(steps.indexOf('leaves')).toBeGreaterThan(steps.indexOf('ready'));
+    await page.close();
+  });
+
+  test('a phone gets the upright map, and the live 3D is ready when it leaves', async ({ browser }) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await recordSteps(page);
     await page.goto('/?intro=1');
     test.skip((await page.locator('html').getAttribute('data-view')) !== '3d', 'No WebGL here.');
     await expect(page.locator('.intro-svg.is-tall')).toBeVisible();
     await expect(page.locator('.intro-svg.is-wide')).toBeHidden();
-    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.locator('html')).toHaveClass(/has-poster/);
+    await expect(page.locator('[data-intro]')).toHaveCount(0, { timeout: 25_000 });
+    // No touch needed: the 3D drew behind the loading screen and has replaced the still picture.
+    const steps = await page.evaluate(() => (window as unknown as { __steps: string[] }).__steps);
+    expect(steps.indexOf('ready')).toBeGreaterThan(-1);
+    expect(steps.indexOf('leaves')).toBeGreaterThan(steps.indexOf('ready'));
+    await expect(page.locator('html')).toHaveClass(/stage-live/);
+    await expect(page.locator('.stage-poster')).toBeHidden();
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     expect(sideways).toBe(false);
     await page.close();

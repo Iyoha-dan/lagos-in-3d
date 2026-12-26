@@ -3,11 +3,11 @@
 // as the line reaches it. When the line arrives on Victoria Island the map tilts back into the 3D
 // map's angle and fades, and the 3D camera settles in from above (stage.ts waits for that).
 //
-// What counts as loaded:
-// - 3D on a wide screen: the 3D code, the first frame, then the Kenney models (owa:stage events).
-// - Phones: the 3D waits for the first touch (main.ts), so the line waits for the fonts and the
-//   still of the opening map that stands in for it.
-// It never waits more than 7 s, and Skip, Escape or any scroll ends it at once.
+// What it waits for, on every screen (owa:stage events from main.ts and stage.ts): the 3D code, the
+// first frame, the Kenney models, and then every stop drawn once out of sight, so the graphics card
+// has the whole map before anyone sees it and the first scroll is smooth.
+// It never waits more than 15 s, and Skip, Escape or any scroll ends it at once. If the 3D can't
+// run at all it leaves straight away, over the still view.
 
 const root = document.documentElement;
 
@@ -24,9 +24,14 @@ export function runIntro() {
   const skipButton = el.querySelector<HTMLButtonElement>('[data-intro-skip]')!;
   const routes = [...el.querySelectorAll<SVGPathElement>('[data-intro-route]')];
   const bar = el.querySelector<HTMLElement>('[data-intro-bar]')!;
+  const note = el.querySelector<HTMLElement>('[data-intro-note]')!;
+  const percent = el.querySelector<HTMLElement>('[data-intro-percent]')!;
+  // The parcel at the head of the line keeps pulsing, so a slow stretch never looks stuck.
+  const heads = [...el.querySelectorAll<SVGGElement>('[data-intro-head]')];
+  const trail = map.dataset.trail!.split(' ').map((p) => p.split(',').map(Number));
   const pins = [...el.querySelectorAll<SVGGElement>('[data-at]')].map((g) => ({ g, at: Number(g.dataset.at) }));
 
-  let goal = 0.12;
+  let goal = 0.08;
   let shown = 0;
   let last = performance.now();
   let raf = 0;
@@ -34,27 +39,25 @@ export function runIntro() {
   const reach = (p: number) => (goal = Math.max(goal, p));
 
   // ---------- what the line waits for ----------
-  const steps: Record<string, number> = { module: 0.34, frame: 0.56, kits: 1 };
-  let frameCap = 0;
-  const onStage = (e: Event) => {
-    const step = (e as CustomEvent<string>).detail;
-    reach(steps[step] ?? 0);
-    // The models stream in after the first frame; don't hold the page back for a slow link.
-    if (step === 'frame') frameCap = window.setTimeout(() => reach(1), 3500);
+  // Where each step takes the line, from and to, and what the note says once it has started.
+  const steps: Record<string, [from: number, to: number]> = {
+    module: [0, 0.2],
+    frame: [0, 0.34],
+    models: [0.34, 0.66],
+    built: [0, 0.72],
+    stops: [0.72, 0.98],
+    ready: [0, 1],
   };
-  if (root.classList.contains('has-poster')) {
-    const poster = new Image();
-    poster.src = `/stills/poster-phone-${root.dataset.theme === 'dark' ? 'dark' : 'light'}.webp`;
-    document.fonts.ready.then(() => reach(0.56));
-    poster
-      .decode()
-      .catch(() => {})
-      .then(() => document.fonts.ready)
-      .then(() => reach(1));
-  } else {
-    addEventListener('owa:stage', onStage);
-  }
-  const cap = window.setTimeout(() => reach(1), 7000);
+  const notes: Record<string, string> = { frame: 'Loading the buildings and traffic', built: 'Drawing the five stops' };
+  const onStage = (e: Event) => {
+    const { step, part } = (e as CustomEvent<{ step: string; part: number }>).detail;
+    if (step === 'failed') return skip();
+    const [from, to] = steps[step] ?? [0, 0];
+    reach(from + (to - from) * part);
+    if (notes[step]) note.textContent = notes[step];
+  };
+  addEventListener('owa:stage', onStage);
+  const cap = window.setTimeout(() => reach(1), 15000);
 
   // ---------- drawing the line ----------
   function tick(now: number) {
@@ -64,6 +67,12 @@ export function runIntro() {
     const offset = String(1000 - shown * 1000);
     routes.forEach((r) => (r.style.strokeDashoffset = offset));
     bar.style.transform = `scaleX(${shown})`;
+    const text = `${Math.round(shown * 100)}%`;
+    if (percent.textContent !== text) percent.textContent = text;
+    const i = Math.min(trail.length - 2, Math.floor(shown * (trail.length - 1)));
+    const f = shown * (trail.length - 1) - i;
+    const [x, y] = trail[i].map((v, k) => v + (trail[i + 1][k] - v) * f);
+    heads.forEach((h) => h.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`));
     pins.forEach((p) => {
       if (shown >= p.at - 0.005) p.g.classList.add('is-on');
     });
@@ -80,7 +89,6 @@ export function runIntro() {
   function cleanUp() {
     cancelAnimationFrame(raf);
     clearTimeout(cap);
-    clearTimeout(frameCap);
     removeEventListener('owa:stage', onStage);
     removeEventListener('keydown', onKey);
     removeEventListener('wheel', skip);
@@ -141,9 +149,9 @@ export function runIntro() {
     over = true;
     cleanUp();
     release();
-    el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' })
-      .finished.catch(() => {})
-      .then(finish);
+    el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' });
+    // A timer, not the animation's end: on a busy graphics card that can come seconds late.
+    window.setTimeout(finish, 230);
   }
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') skip();

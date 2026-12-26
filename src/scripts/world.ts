@@ -363,11 +363,18 @@ export function buildWorld() {
   const cars: { mesh: InstancedMesh; items: { t: number; lane: number; dir: number; speed: number }[]; lift: number; scale: number }[] = [];
   const dummy = new Object3D();
 
-  async function loadKits() {
+  async function loadKits(onFile?: (done: number, of: number) => void) {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     const names = ['commercial', 'suburban', 'roads', 'cars'] as const;
-    const gltfs = await Promise.all(names.map((n) => loader.loadAsync(`/models/${n}.glb`)));
+    let done = 0;
+    const gltfs = await Promise.all(
+      names.map(async (n) => {
+        const gltf = await loader.loadAsync(`/models/${n}.glb`);
+        onFile?.(++done, names.length);
+        return gltf;
+      }),
+    );
     const models = new Map<string, { geo: BufferGeometry; mat: MeshLambertMaterial; size: Box3 }>();
     gltfs.forEach((gltf) => {
       let mat = null as MeshLambertMaterial | null;
